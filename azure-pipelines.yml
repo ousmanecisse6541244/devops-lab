@@ -1,0 +1,64 @@
+# Pipeline CI/CD pour DevOps-Lab
+
+trigger:
+  - main
+
+variables:
+  acrName: <ACR_NAME>
+  imageName: devops-lab-api
+  containerApp: <CONTAINER_APP_NAME>
+  resourceGroup: <RESOURCE_GROUP>
+
+stages:
+  # ===== STAGE 1 : CI (tests) =====
+  - stage: CI
+    displayName: 'Tests'
+    jobs:
+      - job: RunTests
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.11'
+          - script: pip install -r requirements-dev.txt
+            displayName: 'Installer les dependances'
+          - script: pytest
+            displayName: 'Lancer les tests'
+  # ===== STAGE 2 : CD (build + push + deploy) =====
+  - stage: CD
+    displayName: 'Deploiement'
+    dependsOn: CI
+    condition: >
+      and(succeeded(),
+          eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: BuildAndDeploy
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          # Se connecter à l'ACR, construire l'image sur l'agent, puis pousser
+          - task: AzureCLI@2
+            displayName: 'Build et push vers ACR'
+            inputs:
+              azureSubscription: '<SERVICE_CONNECTION>'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az acr login --name $(acrName)
+                docker build -t $(acrName).azurecr.io/$(imageName):$(Build.BuildId) -t $(acrName).azurecr.io/$(imageName):latest .
+                docker push $(acrName).azurecr.io/$(imageName):$(Build.BuildId)
+                docker push $(acrName).azurecr.io/$(imageName):latest
+          # Deployer la nouvelle image sur la Container App
+          - task: AzureCLI@2
+            displayName: 'Deployer sur Container Apps'
+            inputs:
+              azureSubscription: '<SERVICE_CONNECTION>'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az containerapp update \
+                  --name $(containerApp) \
+                  --resource-group $(resourceGroup) \
+                  --image $(acrName).azurecr.io/$(imageName):$(Build.BuildId) \
+                  --set-env-vars "DEPLOY_ID=$(Build.BuildId)"

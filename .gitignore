@@ -1,0 +1,11 @@
+﻿# Environnements virtuels Python
+.venv/
+venv/
+
+# Caches Python
+__pycache__/
+*.pyc
+
+# Fichiers d'environnement (secrets) - on en reparlera en Phase 13
+.env
+.pytest_cache/
